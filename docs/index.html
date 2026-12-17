@@ -18,8 +18,9 @@
   .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
 
   nav { position: sticky; top: 0; z-index: 10; background: rgba(7,42,102,.96); backdrop-filter: blur(6px); }
-  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
-  nav .brand { color: #fff; font-weight: 700; text-decoration: none; letter-spacing: .3px; }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  nav .brand { color: #fff; font-weight: 700; text-decoration: none; letter-spacing: .3px; display: flex; align-items: center; gap: 12px; }
+  nav .brand .logo { height: 44px; background: #fff; border-radius: 6px; padding: 4px 8px; }
   nav .brand span { color: var(--orange); }
   nav ul { list-style: none; display: flex; gap: 22px; margin: 0; padding: 0; }
   nav ul a { color: #dbe6ff; text-decoration: none; font-size: .95rem; }
@@ -103,7 +104,7 @@
 
 <nav>
   <div class="wrap">
-    <a class="brand" href="#top">VA <span>Crash</span> Map</a>
+    <a class="brand" href="#top"><img class="logo" src="assets/vdot-logo.png" alt="VDOT - Virginia Department of Transportation">VA <span>Crash</span> Map</a>
     <ul>
       <li><a href="#features">Features</a></li>
       <li><a href="#demo">Demo</a></li>
