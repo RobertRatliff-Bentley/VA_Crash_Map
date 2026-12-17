@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virginia Roadway Crash Map for MicroStation</title>
+<meta name="description" content="Map VDOT crash data along any Virginia route in MicroStation, with severity-colored markers, mileposts, intersection labels and a crash summary table.">
+<style>
+  :root {
+    --blue: #0b3d91; --blue-dark: #072a66; --orange: #f26522;
+    --ink: #1f2933; --muted: #52606d; --bg: #f5f7fa; --card: #fff; --line: #e1e7ef;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+         color: var(--ink); background: var(--bg); line-height: 1.6; }
+  a { color: var(--blue); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(7,42,102,.96); backdrop-filter: blur(6px); }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+  nav .brand { color: #fff; font-weight: 700; text-decoration: none; letter-spacing: .3px; }
+  nav .brand span { color: var(--orange); }
+  nav ul { list-style: none; display: flex; gap: 22px; margin: 0; padding: 0; }
+  nav ul a { color: #dbe6ff; text-decoration: none; font-size: .95rem; }
+  nav ul a:hover { color: #fff; }
+
+  header.hero { background: linear-gradient(135deg, var(--blue-dark) 0%, var(--blue) 60%, #1456c4 100%);
+                color: #fff; padding: 72px 0 88px; position: relative; overflow: hidden; }
+  header.hero::after { content: ""; position: absolute; right: -120px; top: -160px; width: 520px; height: 520px;
+                       border-radius: 50%; border: 18px solid rgba(242,101,34,.55); }
+  .hero-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; position: relative; z-index: 1; }
+  .badge { display: inline-block; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+           padding: 4px 12px; border-radius: 999px; font-size: .85rem; }
+  h1 { font-size: 2.7rem; line-height: 1.15; margin: 16px 0 14px; }
+  .lead { font-size: 1.15rem; color: #dbe6ff; max-width: 34em; }
+  .btns { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+  .btn { display: inline-block; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none;
+         transition: transform .12s, box-shadow .12s; }
+  .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+  .btn-primary { background: var(--orange); color: #fff; }
+  .btn-ghost { background: transparent; color: #fff; border: 2px solid rgba(255,255,255,.6); }
+  .btn-blue { background: var(--blue); color: #fff; }
+  .hero img { width: 100%; border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+
+  section { padding: 72px 0; }
+  section.alt { background: var(--card); }
+  h2 { font-size: 1.9rem; margin: 0 0 8px; color: var(--blue-dark); }
+  .sub { color: var(--muted); margin: 0 0 36px; }
+
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px;
+          box-shadow: 0 2px 6px rgba(16,42,67,.05); }
+  section.alt .card { background: var(--bg); }
+  .card h3 { margin: 6px 0 6px; font-size: 1.08rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .96rem; }
+  .icon { font-size: 1.6rem; }
+
+  .video { border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 14px 40px rgba(16,42,67,.25); }
+  .video video { width: 100%; display: block; }
+
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .shots figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .shots figure.wide { grid-column: 1 / -1; }
+  .shots img { width: 100%; display: block; cursor: zoom-in; }
+  .shots figcaption { padding: 10px 16px; color: var(--muted); font-size: .92rem; }
+
+  .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 28px; }
+  .sev { display: flex; align-items: center; gap: 10px; background: var(--bg); border: 1px solid var(--line);
+         border-radius: 10px; padding: 10px 14px; font-size: .95rem; }
+  .dot { width: 16px; height: 16px; border-radius: 50%; flex: none; }
+
+  .steps { counter-reset: s; display: grid; gap: 14px; max-width: 820px; }
+  .step { display: flex; gap: 16px; align-items: flex-start; background: var(--card); border: 1px solid var(--line);
+          border-radius: 12px; padding: 16px 20px; }
+  .step::before { counter-increment: s; content: counter(s); flex: none; width: 32px; height: 32px; border-radius: 50%;
+                  background: var(--orange); color: #fff; font-weight: 700; display: grid; place-items: center; }
+  .step p { margin: 3px 0 0; }
+  code { background: #eef2f7; padding: 2px 6px; border-radius: 4px; font-size: .9em; }
+
+  .downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+  .dl { display: flex; flex-direction: column; justify-content: space-between; }
+  .dl .btn { margin-top: 16px; text-align: center; }
+  .note { margin-top: 28px; padding: 14px 18px; border-left: 4px solid #c62828; background: #fdecea; color: #8e1c1c; border-radius: 6px; }
+
+  footer { background: var(--blue-dark); color: #b9c8e8; padding: 28px 0; font-size: .9rem; }
+  footer a { color: #fff; }
+
+  #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center;
+              justify-content: center; z-index: 50; cursor: zoom-out; padding: 24px; }
+  #lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+
+  @media (max-width: 860px) {
+    .hero-grid, .shots { grid-template-columns: 1fr; }
+    .features { grid-template-columns: 1fr 1fr; }
+    nav ul { display: none; }
+    h1 { font-size: 2.1rem; }
+  }
+  @media (max-width: 560px) { .features { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top">VA <span>Crash</span> Map</a>
+    <ul>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#demo">Demo</a></li>
+      <li><a href="#screenshots">Screenshots</a></li>
+      <li><a href="#start">Get started</a></li>
+      <li><a href="#download">Download</a></li>
+      <li><a href="https://github.com/RobertRatliff-Bentley/VA_Crash_Map">GitHub</a></li>
+    </ul>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="badge">Version 2.13.1 &middot; MicroStation 2026 &middot; Python &amp; VBA</span>
+      <h1>Virginia Roadway Crash Map</h1>
+      <p class="lead">Pick a county, a road and the years. The tool downloads VDOT crash data and draws
+        severity-colored crash markers, milepost panels, intersection labels and a crash summary table
+        straight into your georeferenced DGN.</p>
+      <div class="btns">
+        <a class="btn btn-primary" href="#download">Download</a>
+        <a class="btn btn-ghost" href="VA_Crash_Map_2.13.1_Job_Aid.pdf">Read the Job Aid</a>
+      </div>
+    </div>
+    <div><img src="assets/dialog.jpg" alt="Virginia Roadway Crash Map dialog in MicroStation"></div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <h2>What it does</h2>
+    <p class="sub">From VDOT GIS to a finished crash map in about two minutes.</p>
+    <div class="features">
+      <div class="card"><div class="icon">&#x1F4CD;</div><h3>Crashes in the right place</h3>
+        <p>Crashes are reprojected to the DGN's geographic coordinate system (for example VA83-SF or VA83-NF).</p></div>
+      <div class="card"><div class="icon">&#x1F3A8;</div><h3>Colored by severity</h3>
+        <p>Solid markers in K / A / B / C / O colors. Numbered rings show coincident crashes.</p></div>
+      <div class="card"><div class="icon">&#x1F6E3;&#xFE0F;</div><h3>Milepost panels</h3>
+        <p>Green milepost panels every 0.5, 1, 2, 5 or 10 miles, plus BEGIN / END diamonds.</p></div>
+      <div class="card"><div class="icon">&#x1F500;</div><h3>Intersections</h3>
+        <p>Cyan triangles at VDOT LRS junctions, with connecting routes labeled.</p></div>
+      <div class="card"><div class="icon">&#x1F4CA;</div><h3>Summary tables</h3>
+        <p>Crash summary by severity and crashes by collision type, with counts and percentages.</p></div>
+      <div class="card"><div class="icon">&#x1F30E;</div><h3>Export</h3>
+        <p>Full report, GIS package and Google Earth KML with the drawing colors.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="demo">
+  <div class="wrap">
+    <h2>Watch the demo</h2>
+    <p class="sub">Washington County, SC-700 (Rich Valley Rd), MP 10 &ndash; 20, years 2020 &ndash; 2024.</p>
+    <div class="video">
+      <video controls preload="metadata" playsinline
+             src="https://github.com/user-attachments/assets/16a0cbcb-a7d0-43d4-be14-7e11991f4346">
+        <a href="https://github.com/user-attachments/assets/16a0cbcb-a7d0-43d4-be14-7e11991f4346">Download the demo video</a>
+      </video>
+    </div>
+  </div>
+</section>
+
+<section id="screenshots">
+  <div class="wrap">
+    <h2>Screenshots</h2>
+    <p class="sub">Click an image to enlarge it.</p>
+    <div class="shots">
+      <figure class="wide"><img src="assets/map-detail.jpg" alt="Crash map detail">
+        <figcaption>Milepost panels, a crash marker labeled with its collision type (Deer) and connecting-route labels.</figcaption></figure>
+      <figure><img src="assets/crash-summary.jpg" alt="Crash summary and collision type tables">
+        <figcaption>Crash summary by severity and crashes by collision type.</figcaption></figure>
+      <figure><img src="assets/dialog.jpg" alt="Crash map dialog">
+        <figcaption>The dialog: location, appearance, options and export folder.</figcaption></figure>
+    </div>
+    <div class="legend">
+      <div class="sev"><span class="dot" style="background:#e00000"></span>K &middot; Fatal</div>
+      <div class="sev"><span class="dot" style="background:#ff8c00"></span>A &middot; Severe injury</div>
+      <div class="sev"><span class="dot" style="background:#f5d000"></span>B &middot; Visible injury</div>
+      <div class="sev"><span class="dot" style="background:#2f6fff"></span>C &middot; Nonvisible injury</div>
+      <div class="sev"><span class="dot" style="background:#9aa0a6"></span>O &middot; Property damage</div>
+      <div class="sev"><span class="dot" style="background:#ff00ff"></span>? &middot; Unknown</div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="start">
+  <div class="wrap">
+    <h2>Get started</h2>
+    <p class="sub">VBA macro (see the <a href="VA_Crash_Map_2.13.1_Job_Aid.pdf">Job Aid</a> for every step with pictures).</p>
+    <div class="steps">
+      <div class="step"><div><strong>Set the coordinate system</strong>
+        <p>Open a 2D DGN and give it a GCS such as <code>VA83-SF</code> (Utilities &rsaquo; Coordinate System).</p></div></div>
+      <div class="step"><div><strong>Load the macro</strong>
+        <p>Utilities &rsaquo; VBA Manager &rsaquo; Load Project &rsaquo; <code>Virginia_Crash_Map_VBA.mvba</code>.</p></div></div>
+      <div class="step"><div><strong>Run it</strong>
+        <p>Pick <code>VA_Crash_Map</code> in the Macros list and click Play, or key in <code>vba run [VACrashMap]VA_Crash_Map</code>.</p></div></div>
+      <div class="step"><div><strong>Choose county, road and years</strong>
+        <p>Type part of the route number (for example <code>700</code>) and pick it. Years: <code>all</code>, <code>2020-2024</code> or <code>2021, 2023</code>.</p></div></div>
+      <div class="step"><div><strong>Create Map</strong>
+        <p>Confirm the route, set the milepost range and wait a minute or two. Optionally create KML files.</p></div></div>
+    </div>
+    <p style="margin-top:24px">Prefer Python? Run <code>Install.bat</code> from the installer zip, then load
+      <code>VA_Crash_Map_MicroStation.py</code> in Utilities &rsaquo; Python Manager.</p>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <h2>Download</h2>
+    <p class="sub">Version 2.13.1 &middot; build 2026-12-17 &middot; <a href="https://github.com/RobertRatliff-Bentley/VA_Crash_Map/releases/latest">All release files</a></p>
+    <div class="downloads">
+      <div class="card dl"><div><h3>VBA macro</h3><p>Compiled <code>.mvba</code> for MicroStation.</p></div>
+        <a class="btn btn-blue" href="https://github.com/RobertRatliff-Bentley/VA_Crash_Map/releases/download/v2.13.1/Virginia_Crash_Map_VBA.mvba">Virginia_Crash_Map_VBA.mvba</a></div>
+      <div class="card dl"><div><h3>Python installer</h3><p><code>Install.bat</code> plus the Python macro.</p></div>
+        <a class="btn btn-blue" href="https://github.com/RobertRatliff-Bentley/VA_Crash_Map/releases/download/v2.13.1/VA_Crash_Map_2.13.1-Installer.zip">Installer zip</a></div>
+      <div class="card dl"><div><h3>Job Aid</h3><p>Step-by-step guide with screenshots.</p></div>
+        <div style="display:flex;gap:10px"><a class="btn btn-blue" style="flex:1" href="VA_Crash_Map_2.13.1_Job_Aid.pdf">PDF</a>
+        <a class="btn btn-blue" style="flex:1" href="VA_Crash_Map_2.13.1_Job_Aid.pptx">PowerPoint</a></div></div>
+      <div class="card dl"><div><h3>VBA source</h3><p>Importable <code>.bas</code> / <code>.frm</code> files.</p></div>
+        <a class="btn btn-blue" href="https://github.com/RobertRatliff-Bentley/VA_Crash_Map/releases/download/v2.13.1/VA_Crash_Map_2.13.1-VBA_Source.zip">Source zip</a></div>
+    </div>
+    <div class="note">The crash information is provided through the GIS from Traffic Engineering and may not be up to date.
+      Please consult with your traffic engineering on these crashes.</div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    Virginia Roadway Crash Map &middot; created by Robert Ratliff &middot; Data: VDOT / Virginia Roads
+    (<a href="https://www.virginiaroads.org">virginiaroads.org</a>) &middot;
+    <a href="https://github.com/RobertRatliff-Bentley/VA_Crash_Map">Source on GitHub</a>
+  </div>
+</footer>
+
+<div id="lightbox"><img alt=""></div>
+<script>
+  const lb = document.getElementById('lightbox'), lbImg = lb.querySelector('img');
+  document.querySelectorAll('.shots img, .hero img').forEach(img => img.addEventListener('click', () => {
+    lbImg.src = img.src; lbImg.alt = img.alt; lb.style.display = 'flex';
+  }));
+  lb.addEventListener('click', () => lb.style.display = 'none');
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') lb.style.display = 'none'; });
+</script>
+</body>
+</html>
