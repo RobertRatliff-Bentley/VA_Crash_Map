@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 dist/
 *.mvba
+!vba/Virginia_Crash_Map_VBA.mvba

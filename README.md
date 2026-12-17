@@ -40,11 +40,11 @@ enabled, and network access to `*.arcgis.com` and VDOT GIS services.
 
 ## VBA version
 
-A compiled `Virginia Crash Map for VBA.mvba` is attached to each release. In MicroStation,
-key in `vba load "<path>\Virginia Crash Map for VBA.mvba"`, then `vba run [VACrashMap]VA_Crash_Map`.
+The compiled macro is [`vba/Virginia_Crash_Map_VBA.mvba`](vba/Virginia_Crash_Map_VBA.mvba) (also attached to each release). In MicroStation,
+key in `vba load "<path>\Virginia_Crash_Map_VBA.mvba"`, then `vba run [VACrashMap]VA_Crash_Map`.
 If your security software removes the `.mvba`, ask IT to allow it.
 
-`vba/` holds the same VBA port as importable source (`.bas`, `.frm`, `.frx`).
+`vba/` also holds the VBA port as importable source (`.bas`, `.frm`, `.frx`).
 See [`vba/README.txt`](vba/README.txt) to build it yourself.
 
 ## Repository layout

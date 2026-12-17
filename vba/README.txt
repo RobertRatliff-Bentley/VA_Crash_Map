@@ -57,7 +57,7 @@ BUILD STEPS (MicroStation 2026 / CONNECT Edition)
 2. Create an empty VBA project.
    Ribbon: Utilities tab > Macros group > Project Manager.
    Click "New Project", choose a folder, and name the file, for example
-       Virginia Crash Map for VBA.mvba
+       Virginia_Crash_Map_VBA.mvba
 
 3. Open the Visual Basic Editor.
    In Project Manager select the new project and click the Visual Basic Editor
@@ -110,7 +110,7 @@ BUILD STEPS (MicroStation 2026 / CONNECT Edition)
    "vba run" key-in can still start a hidden macro has not been tested.
 
    In a later MicroStation session, load the project first:
-       vba load "C:\full\path\Virginia Crash Map for VBA.mvba"
+       vba load "C:\full\path\Virginia_Crash_Map_VBA.mvba"
    or tick Auto-Load for it in Project Manager.
 
 
