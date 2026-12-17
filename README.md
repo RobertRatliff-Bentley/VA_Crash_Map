@@ -53,15 +53,8 @@ See [`vba/README.txt`](vba/README.txt) to build it yourself.
 |---|---|
 | `src/` | Python macro |
 | `installer/` | `Install.bat` and `Install-VACrashMap.ps1` |
-| `tests/` | Offline unit tests (no MicroStation or network needed) |
 | `vba/` | VBA source and build notes |
 | `build-release.ps1` | Builds the release zip in `dist/` |
-
-## Run tests
-
-```powershell
-python -B -m unittest discover -s tests
-```
 
 ## Data
 
