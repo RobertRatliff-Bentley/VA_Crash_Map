@@ -14,6 +14,11 @@ ArcGIS crash and LRS services and includes:
 
 Current version: **2.13.1**
 
+## Demo
+
+https://github.com/user-attachments/assets/16a0cbcb-a7d0-43d4-be14-7e11991f4346
+
+
 ## Install (Python macro, recommended)
 
 1. Download the latest release zip from the **Releases** page and unzip it.
