@@ -224,6 +224,17 @@ Public Function AddDiamond(ByRef center As Point3d, ByVal radius As Double, ByVa
     AddDiamond = Finish(ele, lv, rgbValue, 1)
 End Function
 
+' Filled closed shape through the given points (milepost label panel); its extent is tracked for fit view.
+Public Function AddFilledShape(ByRef pts() As Point3d, ByVal lv As Level, ByVal rgbValue As Long) As String
+    Dim ele As ShapeElement, i As Long
+    Set ele = CreateShapeElement1(Nothing, pts, msdFillModeFilled)
+    ele.FillColor = ColorOf(rgbValue)
+    For i = LBound(pts) To UBound(pts)
+        Track pts(i).X, pts(i).Y
+    Next
+    AddFilledShape = Finish(ele, lv, rgbValue, 1)
+End Function
+
 ' ---------------------------------------------------------------- text
 Private Function NewText(ByVal s As String, ByVal x As Double, ByVal y As Double, ByVal h As Double) As TextElement
     Dim t As TextElement

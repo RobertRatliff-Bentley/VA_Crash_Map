@@ -145,6 +145,40 @@ class HelpersTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             M.validate_options({"county": "A", "road": "1", "mp_from": "abc"}, "out")
 
+    def test_milepost_label_points_and_sign_layout(self):
+        # Reversed digitizing: M decreases along the path, tangent must point toward increasing M.
+        path = [[9, 5, 2.0], [1, 5, 0.4], [-5, 5, 0.0]]
+        got = M.milepost_label_points([path], [SQUARE], step=0.5)
+        self.assertEqual([p["mp"] for p in got], [0.5, 1.0, 1.5, 2.0])
+        self.assertAlmostEqual(got[1]["x"], 4.0)
+        self.assertTrue(all(p["dx"] > 0 and p["dy"] == 0 for p in got))
+        self.assertEqual([p["mp"] for p in M.milepost_label_points([path], [SQUARE], 0.6, 1.6, 0.5)], [1.0, 1.5])
+        self.assertEqual([p["mp"] for p in M.milepost_label_points([path], [SQUARE], step=1)], [1.0, 2.0])
+        self.assertEqual(M.milepost_label_points([[[1, 1], [2, 2]]], [SQUARE]), [])
+        with self.assertRaises(ValueError):
+            M.milepost_label_points([path], [SQUARE], step=0)
+
+        sign = M.milepost_sign_layout(0.0, 0.0, 1.0, 0.0, 12.5, 1.0)   # travel east -> panel to the north
+        self.assertEqual([s for s, *_ in sign["texts"]], ["MILE", "1", "2", ".5"])
+        ys = [y for _, y in sign["outline"]]
+        self.assertGreater(min(ys), 0)
+        self.assertEqual(sign["outline"][0], sign["outline"][-1])
+        self.assertAlmostEqual(sign["leader"][1][1], min(ys))
+        self.assertIsNotNone(sign["divider"])
+        self.assertTrue(all(min(ys) < y < max(ys) for _, _, y, _ in sign["texts"]))
+        whole = M.milepost_sign_layout(0.0, 0.0, 0.0, 1.0, 3.0, 1.0)  # travel north -> panel to the west
+        self.assertEqual([s for s, *_ in whole["texts"]], ["MILE", "3"])
+        self.assertIsNone(whole["divider"])
+        self.assertLess(max(x for x, _ in whole["outline"]), 0)
+
+        options = M.validate_options({"county": "A", "road": "1"}, "out")
+        self.assertEqual((options["label_mileposts"], options["milepost_interval"]), (True, 0.5))
+        self.assertEqual(M.validate_options({"county": "A", "road": "1", "milepost_interval": "2"},
+                                            "out")["milepost_interval"], 2.0)
+        for bad in ("x", "0", "-1", "nan"):
+            with self.assertRaises(ValueError):
+                M.validate_options({"county": "A", "road": "1", "milepost_interval": bad}, "out")
+
     def test_polygon_topology_and_winding(self):
         hole = [[2, 2], [8, 2], [8, 8], [2, 8], [2, 2]]
         island = [[3, 3], [4, 3], [4, 4], [3, 4], [3, 3]]
@@ -740,6 +774,10 @@ class FakeDgn(M.Dgn):
         self.__dict__.setdefault("polygons", []).append((sides, level))
         return self.add(level)
 
+    def shape(self, points, level, rgb, fill=True, weight=1):
+        self.__dict__.setdefault("shapes", []).append((len(points), level, rgb, fill))
+        return self.add(level)
+
     def text(self, text, x, y, h, level, rgb=None):
         self.__dict__.setdefault("texts", []).append((text, level))
         self.add(level)
@@ -891,6 +929,22 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(expected, texts)
         self.assertIn(M.LEVELS["collision_label"], set(manifest["levels"].values()))
         self.assertIn(M.LEVELS["milepost"], set(manifest["levels"].values()))
+        self.assertEqual([(m["milepost"], round(m["x"], 6)) for m in manifest["milepost_labels"]], [(1.0, 5.0)])
+        self.assertTrue(manifest["milepost_labels"][0]["element_ids"])
+        self.assertEqual(manifest["milepost_interval_mi"], 0.5)
+        self.assertEqual([(s[1], s[2], s[3]) for s in self.dgn.shapes],
+                         [(self.dgn.levels[M.LEVELS["milepost_label"]], M.MILEPOST_PANEL_RGB, True)])
+        self.assertIn("MILE", texts)
+
+    def test_milepost_labels_can_be_turned_off(self):
+        self.route_path = [[-5, 5, 0.0], [1, 5, 0.6], [9, 5, 1.4], [15, 5, 2.0]]
+        self.options["label_mileposts"] = False
+        M.main()
+        _, manifest = self.read_manifest()
+        self.assertEqual(manifest["milepost_labels"], [])
+        self.assertIsNone(manifest["milepost_interval_mi"])
+        self.assertEqual(getattr(self.dgn, "shapes", []), [])
+        self.assertNotIn(M.LEVELS["milepost_label"], set(manifest["levels"].values()))
 
     def test_route_picked_from_county_list_is_used_without_confirmation(self):
         def collect(info, counties, preset, default_output):
@@ -940,6 +994,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(manifest["mile_markers"], [])        # this route has no LRS measures
         self.assertNotIn("Rear End / Deer", [t for t, _ in self.dgn.texts])
         self.assertIn("CRASHES BY COLLISION TYPE", [t for t, _ in self.dgn.texts])
+        joined = " ".join(t for t, _ in self.dgn.texts)
+        self.assertIn("Please consult with your traffic engineering on these crashes.", joined)
+        self.assertGreater(joined.index("Traffic Engineering"), joined.index("CRASHES BY COLLISION TYPE"))
         self.assertIn("VDOT crash data last updated: " + "; ".join("%s 2024-10-04" % name for name, _ in M.CRASH_LAYERS),
                       " ".join(t for t, _ in self.dgn.texts))
 
@@ -1046,7 +1103,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(table_calls)
         for call in table_calls:
             rgb = call.args[5] if len(call.args) > 5 else call.kwargs.get("rgb")
-            self.assertEqual(rgb if rgb is not None else self.dgn.text_rgb, (255, 255, 255))
+            expected = M.DISCLAIMER_RGB if call.args[0] in M.CRASH_DISCLAIMER else (255, 255, 255)
+            self.assertEqual(rgb if rgb is not None else self.dgn.text_rgb, expected)
+        self.assertTrue(any(call.args[0] in M.CRASH_DISCLAIMER and call.args[0].strip() for call in table_calls))
         filled = [call for call in circle.call_args_list if call.args[-1] is True]
         self.assertTrue(filled)
         _, manifest = self.read_manifest()
@@ -1445,6 +1504,7 @@ class ExportFolderAndDefaultsTests(unittest.TestCase):
                 self.assertTrue(pathlib.Path(chosen).is_dir())
                 self.assertEqual((opts["marker_ft"], opts["text_ft"]), (50.0, 130.0))
                 self.assertEqual((opts["label_collision"], opts["label_intersections"]), (True, False))
+                self.assertEqual((opts["label_mileposts"], opts["milepost_interval"]), (True, 0.5))
                 self.assertEqual(seen["order"][0], "Create Map")
                 self.assertEqual(seen["bg"], M.CREATE_BUTTON_BG.lower())
         finally:

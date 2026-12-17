@@ -41,9 +41,9 @@ Option Private Module   ' nothing in this module is listed as a macro; modCrashR
 ' =====================================================================
 
 Public Const APP_NAME As String = "Virginia Roadway Crash Map"
-Public Const APP_VERSION As String = "2.12.4"
+Public Const APP_VERSION As String = "2.13.1"
 Public Const APP_EDITION As String = "VBA"
-Public Const BUILD_DATE As String = "2026-11-16"
+Public Const BUILD_DATE As String = "2026-12-17"
 Public Const CREATED_BY As String = "Created By: Robert Ratliff"
 
 Private Const AGOL As String = "https://services.arcgis.com/p5v98VHDX9Atv3l7/arcgis/rest/services"
@@ -73,6 +73,11 @@ Private Const LVL_INT As String = "VA_Crash_Intersections"
 Private Const LVL_INT_LABEL As String = "VA_Crash_Intersection_Labels"
 Private Const LVL_COLLISION As String = "VA_Crash_Collision_Labels"
 Private Const LVL_MILEPOST As String = "VA_Crash_Mileposts"
+Private Const LVL_MP_LABEL As String = "VA_Crash_Milepost_Labels"
+Private Const CRASH_DISCLAIMER As String = "The crash information was provided through the GIS from Traffic Engineering. " & _
+    "This data may not be up to date. Please consult with your traffic engineering on these crashes."
+Public Const DEFAULT_MILEPOST_INTERVAL As Double = 0.5
+Private Const MILEPOST_TEXT_SCALE As Double = 0.5   ' panel digit height / annotation height
 Private Const LVL_LEGEND As String = "VA_Crash_Legend"
 Private Const LVL_TABLE As String = "VA_Crash_Summary_Table"
 
@@ -107,6 +112,9 @@ Private mYearCache As Object, mYearTime As Object   ' available crash years per 
 Private mEdgeEnds As Object             ' RTE_NM -> Array(low MP, lon, lat, high MP, lon, lat) of the mapped edges
 Private mMileEnds As Variant            ' Empty, or Array(RTE_NM, begin MP, lon, lat, end MP, lon, lat)
 Private mMileIds As Collection          ' element IDs of the begin / end mile markers
+Private mEdgePaths As Object            ' RTE_NM -> Collection of mapped M-aware edge paths
+Private mMpLabels As Collection         ' Array(MP, lon, lat, dx, dy) of each milepost label (dx, dy toward increasing MP)
+Private mMpLabelIds As Collection       ' element IDs of the milepost label panels
 Private mDomains As Object              ' layer name -> coded-value domains
 Private mCollisionCounts As Object      ' collision type -> crashes
 Private dCollision As Boolean           ' label each crash with its collision type
@@ -264,6 +272,7 @@ Private Function RunMap() As Boolean
     ResolveSharedSections
     RequireRoadGeometry
     ResolveMileEnds
+    ResolveMilepostLabels
     ResolveYears
     DownloadCrashes
     Summarize
@@ -307,6 +316,7 @@ Public Function DefaultOptions() As Object
     ' Form defaults: collision labels on, intersection labels off.
     o("table") = True: o("color") = True: o("label_intersections") = False: o("replace") = True
     o("label_collision") = True
+    o("label_mileposts") = True: o("milepost_interval") = DEFAULT_MILEPOST_INTERVAL
     o("output_dir") = DefaultOutputDir()
     Set DefaultOptions = o
 End Function
@@ -371,10 +381,18 @@ Public Sub ValidateOptions(ByVal o As Object, ByVal defaultOutput As String)
         If d <= 0 Then Fail label & " must be greater than zero."
         o(key) = d
     Next
-    For Each key In Array("table", "color", "replace", "label_intersections")
+    For Each key In Array("table", "color", "replace", "label_intersections", "label_mileposts")
         o(key) = OptBool(o, CStr(key), True)
     Next
     o("label_collision") = OptBool(o, "label_collision", False)
+    s = OptText(o, "milepost_interval")
+    If Len(s) = 0 Then
+        d = DEFAULT_MILEPOST_INTERVAL
+    ElseIf Not TryNumber(s, d) Then
+        Fail "Milepost label interval must be a positive number of miles."
+    End If
+    If d < 0.1 Then Fail "Milepost label interval must be at least 0.1 mile."
+    o("milepost_interval") = d
     s = OptText(o, "theme", THEME_DARK)
     If LCase$(Left$(s, 5)) = "light" Then s = THEME_LIGHT Else s = THEME_DARK
     o("theme") = s
@@ -568,6 +586,8 @@ Private Function CollectOptions() As Object
         o("color") = (MsgBox("Color the crash markers by severity?", vbYesNo + vbQuestion, AppTitle()) = vbYes)
         o("label_intersections") = (MsgBox("Label the intersections?", vbYesNo + vbQuestion, AppTitle()) = vbYes)
         o("label_collision") = (MsgBox("Label each crash with its collision type?", vbYesNo + vbQuestion, AppTitle()) = vbYes)
+        o("label_mileposts") = (MsgBox("Label mileposts on the map?", vbYesNo + vbQuestion, AppTitle()) = vbYes)
+        If o("label_mileposts") Then o("milepost_interval") = InputBox("Milepost label interval (miles):", AppTitle(), "0.5")
         s = InputBox("Export folder:", AppTitle(), CStr(o("output_dir")))
         If Len(s) = 0 Then Exit Function
         o("output_dir") = s
@@ -1489,6 +1509,7 @@ Private Function RouteJunctions(ByRef streets As Object, ByRef edgePaths As Coll
     Set junctions = NewDict(): Set streets = NewDict(): Set edgePaths = New Collection: edgeCount = 0
     Set mSharedEdges = New Collection
     Set mEdgeEnds = NewDict()
+    Set mEdgePaths = NewDict()
     Set meta = LayerMeta(URL_ROUTE_EDGES)
     RequireFields meta, Array("RTE_NM", "FROM_INTERSECTION_ID", "TO_INTERSECTION_ID", "STREET_NM"), "VDOT route edge layer"
     hasMaster = meta("_fields").Exists("MASTER_RTE_NM") And meta("_fields").Exists("TRANSPORT_EDGE_ID")
@@ -1665,6 +1686,12 @@ End Sub
 Private Sub TrackEdgeEnds(ByVal name As String, ByVal paths As Collection)
     Dim pth As Variant, i As Long, e As Variant, m As Double
     If Len(name) = 0 Then Exit Sub
+    If Not mEdgePaths Is Nothing Then
+        If Not mEdgePaths.Exists(name) Then Set mEdgePaths(name) = New Collection
+        For Each pth In paths
+            mEdgePaths(name).Add pth
+        Next
+    End If
     For Each pth In paths
         For i = 0 To PathCount(pth) - 1
             m = pth(i, 2)
@@ -1705,6 +1732,138 @@ Private Sub ResolveMileEnds()
         LogMsg "Mile markers: not drawn (no LRS edge measures for the selected route)."
     Else
         LogMsg "Mile markers: " & CollapseSpaces(CStr(mMileEnds(0))) & " begin MP " & Fx(mMileEnds(1), 2) & ", end MP " & Fx(mMileEnds(4), 2)
+    End If
+End Sub
+
+' Every milepost_interval miles of the main route direction, located by interpolating the LRS
+' M-values (same method as Vdot Milepost Labeler.py). Tangent points toward increasing milepost.
+Private Sub ResolveMilepostLabels()
+    Dim pth As Variant, i As Long, n As Long, m0 As Double, m1 As Double, lo As Double, hi As Double
+    Dim stp As Double, mp As Double, t As Double, x As Double, y As Double, dirSign As Double
+    Dim k As String, seen As Object, nFirst As Long, nLast As Long, items As Collection
+    Set mMpLabels = New Collection
+    If Not mOpt("label_mileposts") Then Exit Sub
+    If IsEmpty(mMileEnds) Or mEdgePaths Is Nothing Then
+        WarnMsg "Milepost labels skipped: the selected route has no LRS milepost measures."
+        Exit Sub
+    End If
+    If Not mEdgePaths.Exists(CStr(mMileEnds(0))) Then Exit Sub
+    stp = mOpt("milepost_interval")
+    Set seen = NewDict()
+    Set items = New Collection
+    For Each pth In mEdgePaths(CStr(mMileEnds(0)))
+        For i = 0 To PathCount(pth) - 2
+            m0 = pth(i, 2): m1 = pth(i + 1, 2)
+            If m0 <> NO_M And m1 <> NO_M And Abs(m1 - m0) >= 0.000000000001 Then
+                lo = m0: hi = m1
+                If lo > hi Then lo = m1: hi = m0
+                If lo < mMileEnds(1) - 0.000000001 Then lo = mMileEnds(1) - 0.000000001
+                If hi > mMileEnds(4) + 0.000000001 Then hi = mMileEnds(4) + 0.000000001
+                If lo <= hi Then
+                    dirSign = IIf(m1 > m0, 1#, -1#)
+                    nFirst = -Int(-(lo / stp - 0.000000001))      ' ceiling
+                    nLast = Int(hi / stp + 0.000000001)           ' floor
+                    For n = nFirst To nLast
+                        mp = Round(n * stp, 6)
+                        t = (mp - m0) / (m1 - m0)
+                        If t < 0 Then t = 0
+                        If t > 1 Then t = 1
+                        x = pth(i, 0) + t * (pth(i + 1, 0) - pth(i, 0))
+                        y = pth(i, 1) + t * (pth(i + 1, 1) - pth(i, 1))
+                        k = Fx(mp, 6) & "|" & Fx(x, 7) & "|" & Fx(y, 7)
+                        If Not seen.Exists(k) Then
+                            seen(k) = True
+                            If InCounty(x, y) Then
+                                items.Add Array(mp, x, y, dirSign * (pth(i + 1, 0) - pth(i, 0)), dirSign * (pth(i + 1, 1) - pth(i, 1)))
+                            End If
+                        End If
+                    Next
+                End If
+            End If
+        Next
+    Next
+    ' sort by milepost (simple insertion; a county has at most a few hundred labels)
+    Dim v As Variant, j As Long, placed As Boolean
+    For Each v In items
+        placed = False
+        For j = 1 To mMpLabels.Count
+            If v(0) < mMpLabels(j)(0) Then mMpLabels.Add v, Before:=j: placed = True: Exit For
+        Next
+        If Not placed Then mMpLabels.Add v
+    Next
+    LogMsg "Milepost labels: " & mMpLabels.Count & " every " & NumText(stp) & " mi"
+End Sub
+
+' Green VDOT-style milepost panel left of increasing milepost (modeled on Vdot Milepost Labeler.py):
+' "MILE", the whole-mile digits stacked, a white divider and ".5" for half miles, and a leader tick.
+Private Sub DrawMilepostPanel(ByVal mp As Double, ByRef anchor As Point3d, ByVal ux As Double, ByVal uy As Double, _
+                              ByVal t As Double, ByVal lv As Level, ByVal ids As Collection)
+    Const PI As Double = 3.14159265358979
+    Dim whole As Long, frac As Double, digits As String, fracText As String, gap As Double, wid As Double
+    Dim mileH As Double, fracH As Double, hgt As Double, nx As Double, ny As Double, edge As Double, ex As Double, ey As Double
+    Dim cx As Double, cy As Double, lft As Double, rgt As Double, tp As Double, bt As Double, r As Double
+    Dim pts(0 To 16) As Point3d, c As Long, q As Long, kk As Long, ang As Double, ox As Double, oy As Double
+    Dim y As Double, i As Long, panelRgb As Long, white As Long, v As Variant, a As Point3d, b As Point3d
+    panelRgb = RGB(0, 100, 55): white = RGB(255, 255, 255)
+    whole = Int(mp + 0.000000001)
+    frac = mp - whole
+    digits = CStr(whole)
+    If frac > 0.000001 Then
+        fracText = Format$(frac, "0.00")
+        Do While Right$(fracText, 1) = "0"
+            fracText = Left$(fracText, Len(fracText) - 1)
+        Loop
+        If Left$(fracText, 1) = "0" Then fracText = Mid$(fracText, 2)
+    End If
+    gap = t * 0.25: wid = t * 2.6: mileH = t * 0.55: fracH = t * 0.8
+    hgt = t * 0.5 + mileH + gap + Len(digits) * t + (Len(digits) - 1) * gap + t * 0.5
+    If Len(fracText) > 0 Then hgt = hgt + gap * 2 + fracH
+    nx = -uy: ny = ux
+    ex = 1E+300: ey = 1E+300
+    If Abs(nx) > 0.000000001 Then ex = wid / 2 / Abs(nx)
+    If Abs(ny) > 0.000000001 Then ey = hgt / 2 / Abs(ny)
+    edge = IIf(ex < ey, ex, ey)
+    cx = anchor.X + nx * (t * 1.5 + edge): cy = anchor.Y + ny * (t * 1.5 + edge)
+    lft = cx - wid / 2: rgt = cx + wid / 2: tp = cy + hgt / 2: bt = cy - hgt / 2
+    r = wid * 0.12
+    If t * 0.5 < r Then r = t * 0.5
+    ' leader tick from the road to the panel edge
+    a = Point3dFromXY(anchor.X + nx * t * 0.3, anchor.Y + ny * t * 0.3)
+    b = Point3dFromXY(cx - nx * edge, cy - ny * edge)
+    ids.Add AddLine(a, b, lv, panelRgb, 2)
+    ' rounded rectangle outline (4 corner arcs, 4 points each)
+    c = 0
+    For q = 0 To 3
+        Select Case q
+            Case 0: ox = rgt - r: oy = tp - r
+            Case 1: ox = lft + r: oy = tp - r
+            Case 2: ox = lft + r: oy = bt + r
+            Case 3: ox = rgt - r: oy = bt + r
+        End Select
+        For kk = 0 To 3
+            ang = (q * 90 + kk * 30) * PI / 180
+            pts(c) = Point3dFromXY(ox + r * Cos(ang), oy + r * Sin(ang))
+            c = c + 1
+        Next
+    Next
+    pts(16) = pts(0)
+    ids.Add AddFilledShape(pts, lv, panelRgb)
+    For Each v In AddLineString(pts, 17, lv, white, 2)
+        ids.Add v
+    Next
+    ' text, centered
+    y = tp - t * 0.5
+    ids.Add AddText("MILE", cx - MeasureText("MILE", mileH) / 2, y, mileH, lv, white)
+    y = y - mileH - gap
+    For i = 1 To Len(digits)
+        ids.Add AddText(Mid$(digits, i, 1), cx - MeasureText(Mid$(digits, i, 1), t) / 2, y, t, lv, white)
+        y = y - t - gap
+    Next
+    If Len(fracText) > 0 Then
+        a = Point3dFromXY(lft + wid * 0.15, y): b = Point3dFromXY(rgt - wid * 0.15, y)
+        ids.Add AddLine(a, b, lv, white, 2)
+        y = y - gap
+        ids.Add AddText(fracText, cx - MeasureText(fracText, fracH) / 2, y, fracH, lv, white)
     End If
 End Sub
 
@@ -1817,9 +1976,11 @@ Private Sub DrawCollisionTable(ByVal lv As Level)
         yy = top - i * rowH
         AddLine XY(colx(0), yy), XY(colx(3), yy), lv, dAuxRgb, 0
     Next
+    dY = dY - dGap * 2
+    dTableItems = dTableItems + WrappedText(CRASH_DISCLAIMER, dX0, dY, dH, lv, Max2(dAnnotWidth, colx(3) - dX0), RGB(255, 0, 0))
 End Sub
 
-Private Function ReturnMOnly() As Object
+    Private Function ReturnMOnly() As Object
     Dim d As Object
     Set d = NewDict()
     d("returnM") = "true"
@@ -1885,6 +2046,7 @@ Private Sub LoadIntersections()
         Set edgePaths = New Collection
         Set mSharedEdges = New Collection
         Set mEdgeEnds = NewDict()
+        Set mEdgePaths = NewDict()
         WarnMsg "VDOT route-edge lookup unavailable (" & problem & "); using description matching, which can " & _
                 "miss junctions whose VDOT description omits the selected route."
     Else
@@ -2700,6 +2862,10 @@ Private Sub DrawTable(ByVal lv As Level, ByVal includeCounts As Boolean)
                   " (red) of the mapped section, " & CollapseSpaces(CStr(mMileEnds(0))) & "."
     End If
     If dCollision Then notes.Add "Crash labels show the collision type (level " & LVL_COLLISION & ")."
+    If Not mMpLabels Is Nothing Then
+        If mMpLabels.Count > 0 Then notes.Add "Green panels: mileposts every " & NumText(mOpt("milepost_interval")) & _
+                                              " mi (level " & LVL_MP_LABEL & ")."
+    End If
     notes.Add "Source: VDOT / Virginia Roads (virginiaroads.org)."
     notes.Add "Map generated " & Format$(Date, "yyyy-mm-dd") & "."
     For Each t In notes
@@ -2771,6 +2937,8 @@ Private Sub DrawAndExport()
     dWantTable = mOpt("table"): dWantColor = mOpt("color"): dLabels = mOpt("label_intersections")
     dCollision = mOpt("label_collision")
     Set mMileIds = New Collection
+    Set mMpLabelIds = New Collection
+    If mMpLabels Is Nothing Then Set mMpLabels = New Collection
     dLight = (mOpt("theme") = THEME_LIGHT)
     dRadius = mOpt("marker_ft") * METERS_PER_FOOT * gMuPerMeter
     dH = mOpt("text_ft") * METERS_PER_FOOT * gMuPerMeter
@@ -2835,6 +3003,7 @@ Private Sub DrawAndExport()
     defs = Array(Array("county", LVL_COUNTY, True), Array("road", LVL_ROAD, True), Array("crash", LVL_CRASH, True), _
                  Array("intersection", LVL_INT, dLabels), Array("intersection_label", LVL_INT_LABEL, dLabels), _
                  Array("collision_label", LVL_COLLISION, dCollision), Array("milepost", LVL_MILEPOST, Not IsEmpty(mMileEnds)), _
+                                  Array("milepost_label", LVL_MP_LABEL, mMpLabels.Count > 0), _
                  Array("legend", LVL_LEGEND, dWantColor And Not dWantTable), Array("table", LVL_TABLE, dWantTable))
     For Each d In defs
         needed = d(2)
@@ -2869,7 +3038,7 @@ Private Sub DrawAndExport()
     ' ---- county and roadway
     Status "Drawing county and selected roadway...", 66
     Set ids = NewDict()
-    For Each k In Array("county", "road", "crash", "intersection", "intersection_label", "collision_label", "milepost")
+    For Each k In Array("county", "road", "crash", "intersection", "intersection_label", "collision_label", "milepost", "milepost_label")
         Set ids(CStr(k)) = New Collection
     Next
     For Each pth In mRings
@@ -2999,6 +3168,30 @@ Private Sub DrawAndExport()
         Next
         For Each v In mMileIds
             ids("milepost").Add v
+        Next
+    End If
+
+    ' ---- milepost label panels along the route (VDOT green sign style)
+    If mMpLabels.Count > 0 Then
+        Dim mpl As Variant, ahead As Point3d, ux As Double, uy As Double, ul As Double, mpIds As Collection
+        Status "Drawing milepost labels...", 80
+        For Each mpl In mMpLabels
+            ul = Sqr(mpl(3) * mpl(3) + mpl(4) * mpl(4))
+            If ul > 0 Then
+                pt = ToMU(mpl(1), mpl(2))
+                ahead = ToMU(mpl(1) + mpl(3) / ul * 0.0001, mpl(2) + mpl(4) / ul * 0.0001)
+                ux = ahead.x - pt.x: uy = ahead.y - pt.y
+                ul = Sqr(ux * ux + uy * uy)
+                If ul > 0 Then
+                    Set mpIds = New Collection
+                    DrawMilepostPanel mpl(0), pt, ux / ul, uy / ul, dH * MILEPOST_TEXT_SCALE, lvl("milepost_label"), mpIds
+                    mMpLabelIds.Add Array(mpl(0), mpl(1), mpl(2), CollToArray(mpIds))
+                    For Each v In mpIds
+                        ids("milepost_label").Add v
+                    Next
+                End If
+            End If
+            DoEvents
         Next
     End If
 
@@ -3405,6 +3598,15 @@ Private Function WritePackage(ByVal tag As String, ByVal runId As String, ByVal 
         d("element_ids") = CollToArray(mMileIds)
         Set m("mile_markers") = d
     End If
+    m("milepost_interval_mi") = mOpt("milepost_interval")
+    Dim mpLab As Collection, mpv As Variant
+    Set mpLab = New Collection
+    For Each mpv In mMpLabelIds
+        Set d = NewDict()
+        d("milepost") = mpv(0): d("x") = mpv(1): d("y") = mpv(2): d("element_ids") = mpv(3)
+        mpLab.Add d
+    Next
+    Set m("milepost_labels") = mpLab
     Set m("shared_sections") = mSharedInfo
     m("shared_crashes") = mSharedCrashes
     Set d = NewDict()
@@ -3460,7 +3662,7 @@ Private Function WritePackage(ByVal tag As String, ByVal runId As String, ByVal 
     Set d = NewDict()
     d("county") = LVL_COUNTY: d("road") = LVL_ROAD: d("crash") = LVL_CRASH: d("intersection") = LVL_INT
     d("intersection_label") = LVL_INT_LABEL: d("legend") = LVL_LEGEND: d("table") = LVL_TABLE
-    d("collision_label") = LVL_COLLISION: d("milepost") = LVL_MILEPOST
+    d("collision_label") = LVL_COLLISION: d("milepost") = LVL_MILEPOST: d("milepost_label") = LVL_MP_LABEL
     Set m("levels") = d
     m("table") = dWantTable: m("colorized") = dWantColor
     m("field_name_mapping") = "GeoJSON/CSV keep full source field names (no shapefile truncation)."
@@ -3531,6 +3733,9 @@ Private Function BuildReport(ByVal ids As Object, ByVal onLevelsBefore As Long, 
     rep.Add "By collision type: " & line
     If Not IsEmpty(mMileEnds) Then
         rep.Add "Mile markers (" & CollapseSpaces(CStr(mMileEnds(0))) & "): BEGIN MP " & Fx(mMileEnds(1), 2) & "; END MP " & Fx(mMileEnds(4), 2) & "."
+        If Not mMpLabelIds Is Nothing Then
+            If mMpLabelIds.Count > 0 Then rep.Add "Milepost labels: " & mMpLabelIds.Count & " (every " & NumText(mOpt("milepost_interval")) & " mi)."
+        End If
     End If
     rep.Add "Collision type labels on crashes: " & IIf(dCollision, "on", "off")
     rep.Add "QC: " & mOutside & " selected crashes plot outside the county polygon (positional discrepancy; still included " & _

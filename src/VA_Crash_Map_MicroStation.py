@@ -1,5 +1,5 @@
 """
-Virginia Roadway Crash Map for MicroStation (Python / MSPy)  -  Version 2.12.4
+Virginia Roadway Crash Map for MicroStation (Python / MSPy)  -  Version 2.13.0
 ==========================================================
 Created By: Robert Ratliff  |  Build Date: 2026-11-12
 
@@ -66,6 +66,12 @@ The summary table is followed by a second table, "Crashes by collision type"
 (type, crashes, percent; most frequent first).  Green and red diamonds labeled
 BEGIN MP / END MP mark the start and end of the mapped section of the main
 route direction (level VA_Crash_Mileposts).
+label_mileposts (boolean, default True) draws green VDOT-style "MILE" panels
+(white text, stacked digits, leader tick to the road) at every
+milepost_interval miles (default 0.5) of the main route direction, located by
+interpolating the official LRS M-values (same method as Vdot Milepost
+Labeler.py); panels sit left of increasing milepost on level
+VA_Crash_Milepost_Labels.
 The form opens with the county and road used last time; years default to all.
 On the form, "Label collision type on crashes" starts checked and "Label
 intersections on map" starts unchecked; the PRESET defaults above are unchanged.
@@ -219,8 +225,8 @@ CIVIL_MODEL_RE = re.compile(r"(^|[-_ ])3d$|^default-3d$|profile|cross ?section|^
 CREATED_BY = "Created By: Robert Ratliff"
 APP_NAME = "Virginia Roadway Crash Map"
 # Bump on every change: MAJOR.MINOR.PATCH
-APP_VERSION = "2.12.4"
-BUILD_DATE = "2026-11-16"
+APP_VERSION = "2.13.1"
+BUILD_DATE = "2026-12-17"
 APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
 CREATE_BUTTON_BG = "#0B5394"        # VDOT blue
 CREATE_BUTTON_ACTIVE = "#1C6FC0"
@@ -331,6 +337,10 @@ PORTAL = "https://www.virginiaroads.org/search?groupIds=aef4d1831da7425aad165043
 REQUIRED_CRASH_FIELDS = ["DOCUMENT_NBR", "CRASH_YEAR", "CRASH_SEVERITY", "PHYSICAL_JURIS", "RTE_NM"]
 CRASH_MILEPOST_FIELD = "RNS_MP"     # crash milepost on the VDOT LRS route
 MP_TOLERANCE = 0.005                # half of VDOT's 0.01-mile milepost rounding
+MILEPOST_INTERVALS = ("0.5", "1", "2", "5", "10")    # milepost label spacing choices, miles
+DEFAULT_MILEPOST_INTERVAL = 0.5
+MILEPOST_PANEL_RGB = (0, 100, 55)   # VDOT green milepost panel; text/border are white
+MILEPOST_TEXT_SCALE = 0.5           # panel digit height as a fraction of the annotation height
 
 # GCS keynames for source spatial references (EPSG -> Bentley GCS library key)
 SRC_GCS_KEYS = {4326: "LL84", 4269: "LL83"}
@@ -343,6 +353,7 @@ LEVELS = {
     "intersection_label": "VA_Crash_Intersection_Labels",
     "collision_label": "VA_Crash_Collision_Labels",
     "milepost": "VA_Crash_Mileposts",
+    "milepost_label": "VA_Crash_Milepost_Labels",
     "legend": "VA_Crash_Legend",
     "table": "VA_Crash_Summary_Table",
 }
@@ -357,6 +368,9 @@ SINGLE_RGB = (0, 200, 255)          # used when colorization is declined
 ROAD_RGB = (0, 170, 0)
 COUNTY_RGB = (110, 110, 110)
 TEXT_RGB = (255, 255, 255)          # white table/legend text and grid lines
+DISCLAIMER_RGB = (255, 0, 0)        # red data disclaimer under the collision-type table
+CRASH_DISCLAIMER = ("The crash information was provided through the GIS from Traffic Engineering. "
+                    "This data may not be up to date. Please consult with your traffic engineering on these crashes.")
 CONNECTING_RGB = (255, 255, 0)      # yellow connecting-route names on intersection labels
 CONNECTING_LIGHT_RGB = (190, 140, 0)  # dark gold: pure yellow is unreadable on a white print sheet
 METERS_PER_FOOT = 0.3048
@@ -622,6 +636,8 @@ class UI:
                 "color": self.yesno("Color by severity?"),
                 "label_intersections": self.yesno("Label intersections on the map?"),
                 "label_collision": self.yesno("Label each crash with its collision type?"),
+                "label_mileposts": self.yesno("Label mileposts on the map?"),
+                "milepost_interval": self.ask("Milepost label interval in miles:", "0.5"),
                 "marker_ft": self.ask("Marker radius in feet:", fmt_ft(DEFAULT_MARKER_FT)),
                 "text_ft": self.ask("Annotation height in feet:", fmt_ft(DEFAULT_TEXT_FT)),
                 "theme": "Dark CAD", "replace": True}, default_output)
@@ -691,16 +707,22 @@ class UI:
                 ttk.Button(body, text="Reset to defaults", command=reset_sizes).grid(
                     row=row, column=2, rowspan=2, padx=(8, 0))
         flags = {k: tk.BooleanVar(master=root, value=k != "label_intersections")
-                 for k in ("table", "color", "replace", "label_intersections", "label_collision")}
+                 for k in ("table", "color", "replace", "label_intersections", "label_collision",
+                           "label_mileposts")}
         options = ttk.Frame(body)
         options.grid(row=10, column=0, columnspan=3, sticky="w", pady=10)
         for i, (k, label) in enumerate((("color", "Severity colors"), ("table", "Summary tables"),
                                        ("replace", "Replace prior owned output"),
                                        ("label_intersections", "Label intersections on map"),
-                                       ("label_collision", "Label collision type on crashes"))):
+                                       ("label_collision", "Label collision type on crashes"),
+                                       ("label_mileposts", "Label mileposts on map, every (miles):"))):
             ttk.Checkbutton(options, text=label, variable=flags[k]).grid(
                 row=i // 2, column=i % 2, sticky="w", padx=(0, 20), pady=3)
-        ttk.Label(body, text="Label intersections draws VDOT route intersections as labeled triangles; unchecked, none are drawn.\n"
+        mp_step = tk.StringVar(master=root, value=fmt_ft(DEFAULT_MILEPOST_INTERVAL))
+        ttk.Combobox(options, textvariable=mp_step, values=MILEPOST_INTERVALS, width=5).grid(
+            row=2, column=2, sticky="w", pady=3)
+        ttk.Label(body, text="Mileposts are green VDOT-style panels placed from the official LRS measures.\n"
+                  "Label intersections draws VDOT route intersections as labeled triangles; unchecked, none are drawn.\n"
                   "Route matches and available service years are verified before drawing.\n"
                   "Legacy/untracked elements are preserved. Sizes are physical, not county-based.",
                   wraplength=710).grid(row=11, column=0, columnspan=3, sticky="w")
@@ -778,6 +800,7 @@ class UI:
             try:
                 candidate = {k: v.get() for k, v in vars_.items()}
                 candidate.update({k: v.get() for k, v in flags.items()})
+                candidate["milepost_interval"] = mp_step.get()
                 checked = validate_options(candidate, default_output)
                 prepare_output_dir(checked["output_dir"])
                 answer.update(checked)
@@ -1119,13 +1142,21 @@ def validate_options(options, default_output):
             raise ValueError("%s must be finite and greater than zero." % key)
         options[key] = value
         options.pop(legacy, None)
-    for key in ("table", "color", "replace", "label_intersections"):
+    for key in ("table", "color", "replace", "label_intersections", "label_mileposts"):
         if not isinstance(options.get(key, True), bool):
             raise ValueError("%s must be True or False." % key)
         options.setdefault(key, True)
     if not isinstance(options.get("label_collision", False), bool):
         raise ValueError("label_collision must be True or False.")
     options.setdefault("label_collision", False)
+    raw_step = options.get("milepost_interval", DEFAULT_MILEPOST_INTERVAL)
+    try:
+        step = DEFAULT_MILEPOST_INTERVAL if str(raw_step).strip() == "" else float(raw_step)
+    except (ValueError, TypeError):
+        raise ValueError("milepost_interval must be a positive number of miles.")
+    if not math.isfinite(step) or step < 0.1:
+        raise ValueError("milepost_interval must be at least 0.1 mile.")
+    options["milepost_interval"] = step
     for key in ("mp_from", "mp_to"):
         value = options.get(key)
         options[key] = "" if value is None else str(value).strip()
@@ -1620,6 +1651,95 @@ def milepost_endpoints(raw_by_name, rings, mp_range=None):
         if high[0] - low[0] > 1e-9 and (best is None or high[0] - low[0] > best[2][0] - best[1][0]):
             best = (name, low, high)
     return best
+
+
+def milepost_label_points(paths, rings, low=None, high=None, step=DEFAULT_MILEPOST_INTERVAL):
+    """Every `step`-mile milepost along LRS route paths, located by M-value interpolation.
+
+    Same method as Vdot Milepost Labeler.py: each target measure is interpolated on the
+    segment whose M values bracket it, and the tangent points toward increasing milepost.
+    Returns [{"mp", "x", "y", "dx", "dy"}] sorted by milepost, inside the county rings and
+    the optional [low, high] milepost window.
+    """
+    step = float(step)
+    if not math.isfinite(step) or step <= 0:
+        raise ValueError("Milepost interval must be positive.")
+    seen, found = set(), []
+    for path in paths:
+        for a, b in zip(path, path[1:]):
+            m0, m1 = measure_value(a), measure_value(b)
+            if m0 is None or m1 is None or abs(m1 - m0) < 1e-12:
+                continue
+            lo, hi = min(m0, m1), max(m0, m1)
+            if low is not None:
+                lo = max(lo, low - 1e-9)
+            if high is not None:
+                hi = min(hi, high + 1e-9)
+            if lo > hi:
+                continue
+            sign = 1.0 if m1 > m0 else -1.0
+            ax, ay, bx, by = float(a[0]), float(a[1]), float(b[0]), float(b[1])
+            for n in range(int(math.ceil(lo / step - 1e-9)), int(math.floor(hi / step + 1e-9)) + 1):
+                mp = round(n * step, 6)
+                t = min(1.0, max(0.0, (mp - m0) / (m1 - m0)))
+                x, y = ax + t * (bx - ax), ay + t * (by - ay)
+                key = (mp, round(x, 7), round(y, 7))
+                if key in seen:
+                    continue
+                seen.add(key)
+                found.append({"mp": mp, "x": x, "y": y,
+                              "dx": sign * (bx - ax), "dy": sign * (by - ay)})
+    if found and rings:
+        inside = points_in_rings([p["x"] for p in found], [p["y"] for p in found], rings)
+        found = [p for p, ok in zip(found, inside) if ok]
+    return sorted(found, key=lambda p: (p["mp"], p["x"], p["y"]))
+
+
+def milepost_sign_layout(ax, ay, ux, uy, mp, t):
+    """VDOT-style milepost panel geometry (model units), modeled on Vdot Milepost Labeler.py.
+
+    (ax, ay) is the road anchor and (ux, uy) the unit direction of increasing milepost. The
+    panel stands left of travel: "MILE", the whole-mile digits stacked vertically, then a
+    white divider and the fraction (".5") when the milepost is not whole.
+    Returns {"outline", "texts" [(s, cx, cy, h)], "divider", "leader"}.
+    """
+    whole = int(math.floor(mp + 1e-9))
+    frac = mp - whole
+    digits = list(str(whole))
+    frac_text = ("%.2f" % frac).rstrip("0").lstrip("0") if frac > 1e-6 else ""
+    gap, width = t * 0.25, t * 2.6
+    mile_h, frac_h = t * 0.55, t * 0.8
+    height = t * 0.5 + mile_h + gap + len(digits) * t + (len(digits) - 1) * gap + t * 0.5
+    if frac_text:
+        height += gap * 2 + frac_h
+    nx, ny = -uy, ux
+    # Distance from the panel center to its edge along the road normal.
+    edge = min(width / 2 / abs(nx) if abs(nx) > 1e-9 else float("inf"),
+               height / 2 / abs(ny) if abs(ny) > 1e-9 else float("inf"))
+    offset = t * 1.5 + edge
+    cx, cy = ax + nx * offset, ay + ny * offset
+    left, right, top, bottom = cx - width / 2, cx + width / 2, cy + height / 2, cy - height / 2
+    r = min(width * 0.12, t * 0.5)
+    outline = []
+    for (ox, oy, a0) in ((right - r, top - r, 0), (left + r, top - r, 90),
+                         (left + r, bottom + r, 180), (right - r, bottom + r, 270)):
+        for k in range(4):
+            angle = math.radians(a0 + k * 30)
+            outline.append((ox + r * math.cos(angle), oy + r * math.sin(angle)))
+    outline.append(outline[0])
+    texts, y = [], top - t * 0.5
+    texts.append(("MILE", cx, y - mile_h / 2, mile_h))
+    y -= mile_h + gap
+    for d in digits:
+        texts.append((d, cx, y - t / 2, t))
+        y -= t + gap
+    divider = None
+    if frac_text:
+        divider = [(left + width * 0.15, y), (right - width * 0.15, y)]
+        y -= gap
+        texts.append((frac_text, cx, y - frac_h / 2, frac_h))
+    leader = [(ax + nx * t * 0.3, ay + ny * t * 0.3), (cx - nx * edge, cy - ny * edge)]
+    return {"outline": outline, "texts": texts, "divider": divider, "leader": leader}
 
 
 def collision_type_label(crash, domains=None):
@@ -2481,6 +2601,17 @@ class Dgn:
 
     def marker(self, center, radius, level_id, rgb, item=None):
         return self.circle(center, radius, level_id, rgb, 1, True, item=item)
+
+    def shape(self, pts, level_id, rgb, fill=True, weight=1):
+        """Closed (optionally solid-filled) shape through model points, e.g. a milepost panel."""
+        arr = DPoint3dArray()
+        for p in pts:
+            arr.append(p)
+        eeh = EditElementHandle()
+        status = ShapeHandler.CreateShapeElement(eeh, None, arr, self.is3d, self.modelRef)
+        if not self._ok(status):
+            raise RuntimeError("Shape creation failed: %s" % status)
+        return self._finish(eeh, level_id, rgb, weight, 0, fill)
 
     def polygon(self, center, radius, level_id, rgb, sides=3, start=math.pi / 2):
         """Filled regular polygon: 3 sides = intersection triangle, 4 = milepost diamond."""
@@ -3570,10 +3701,19 @@ def build_map(ui, dgn):
         log("Milepost range: %s" % mp_label)
     else:
         warn("The selected VDOT route has no LRS measures; the full route in the county is mapped.")
-    mile_ends = milepost_endpoints({n: p for k in keys for n, p in groups[k]["raw_by_name"].items()}, rings, mp_range)
+    raw_by_name = {n: p for k in keys for n, p in groups[k]["raw_by_name"].items()}
+    mile_ends = milepost_endpoints(raw_by_name, rings, mp_range)
     if mile_ends:
         log("Mile markers: %s start MP %.2f, end MP %.2f" % (re.sub(r"\s+", " ", mile_ends[0].strip()),
                                                               mile_ends[1][0], mile_ends[2][0]))
+    milepost_points = []
+    if P["label_mileposts"]:
+        if mile_ends:
+            milepost_points = milepost_label_points(raw_by_name[mile_ends[0]], rings, mile_ends[1][0],
+                                                    mile_ends[2][0], P["milepost_interval"])
+            log("Milepost labels: %d every %s mi" % (len(milepost_points), fmt_ft(P["milepost_interval"])))
+        else:
+            warn("Milepost labels skipped: the selected route has no LRS milepost measures.")
     intersections, intersection_source = load_intersections(groups, keys, rings, ui, mp_range)
 
     # years
@@ -3769,6 +3909,18 @@ def build_map(ui, dgn):
             mile_markers.append({"which": which, "milepost": round(mp, 3), "x": mx, "y": my, "rgb": rgb,
                                  "route": mile_ends[0], "label": "%s MP %.2f" % (which, mp),
                                  "point": dgn.to_uor(mx, my, 4326)})
+    milepost_labels = []
+    for p in milepost_points:
+        norm = math.hypot(p["dx"], p["dy"])
+        if norm <= 0:
+            continue
+        anchor = dgn.to_uor(p["x"], p["y"], 4326)
+        ahead = dgn.to_uor(p["x"] + p["dx"] / norm * 1e-4, p["y"] + p["dy"] / norm * 1e-4, 4326)
+        ux, uy = ahead.x - anchor.x, ahead.y - anchor.y
+        length = math.hypot(ux, uy)
+        if length > 0:
+            milepost_labels.append({"milepost": p["mp"], "x": p["x"], "y": p["y"],
+                                    "anchor": (anchor.x, anchor.y), "dir": (ux / length, uy / length)})
     collision_counts = collision_type_counts(crashes, crash_domains)
     owned = previous_ids(output_root, dgn_path, info["model"])
 
@@ -3779,6 +3931,7 @@ def build_map(ui, dgn):
         needed = (k in ("county", "road", "crash") or
                   (k in ("intersection", "intersection_label") and P["label_intersections"]) or
                   (k == "collision_label" and P["label_collision"]) or (k == "milepost" and mile_markers) or
+                  (k == "milepost_label" and milepost_labels) or
                   (k == "table" and want_table) or (k == "legend" and want_color and not want_table))
         if needed:
             lvl[k], created = dgn.level(name)
@@ -3799,7 +3952,7 @@ def build_map(ui, dgn):
     # ---------------- draw county / road / crashes
     ui.set_status("Drawing county and selected roadway...", 65)
     ids = {"county": [], "road": [], "crash": [], "intersection": [], "intersection_label": [],
-           "collision_label": [], "milepost": []}
+           "collision_label": [], "milepost": [], "milepost_label": []}
     extra_bounds = []
     for r in county_uor:
         ids["county"] += dgn.linestring(r, lvl["county"], COUNTY_RGB, 1, 2)
@@ -3876,6 +4029,29 @@ def build_map(ui, dgn):
                                      lvl["milepost"], marker["rgb"]))
         marker["element_ids"] = list(dgn.created_ids[start_id:])
         ids["milepost"].extend(marker["element_ids"])
+
+    # ---------------- milepost label panels (VDOT style, left of increasing milepost)
+    if milepost_labels:
+        ui.set_status("Labeling %d mileposts..." % len(milepost_labels), 72)
+    sign_t = h * MILEPOST_TEXT_SCALE
+    for label in milepost_labels:
+        anchor, direction = label.pop("anchor"), label.pop("dir")
+        sign = milepost_sign_layout(anchor[0], anchor[1], direction[0], direction[1], label["milepost"], sign_t)
+        start_id = len(dgn.created_ids)
+        level_id = lvl["milepost_label"]
+        dgn.linestring([DPoint3d(x, y, 0) for x, y in sign["leader"]], level_id, MILEPOST_PANEL_RGB, 2)
+        dgn.shape([DPoint3d(x, y, 0) for x, y in sign["outline"]], level_id, MILEPOST_PANEL_RGB, True, 1)
+        dgn.linestring([DPoint3d(x, y, 0) for x, y in sign["outline"]], level_id, TEXT_RGB, 2)
+        if sign["divider"]:
+            dgn.linestring([DPoint3d(x, y, 0) for x, y in sign["divider"]], level_id, TEXT_RGB, 2)
+        for s, tx, ty, th in sign["texts"]:
+            width = dgn.measure(s, th)[0]
+            dgn.text(s, tx - width / 2, ty + th / 2, th, level_id, TEXT_RGB)
+        xs = [x for x, _ in sign["outline"]]
+        ys = [y for _, y in sign["outline"]]
+        extra_bounds.append((min(xs), min(ys), max(xs), max(ys)))
+        label["element_ids"] = list(dgn.created_ids[start_id:])
+        ids["milepost_label"].extend(label["element_ids"])
 
     # ---------------- 5/6. legend / table
     years_txt = ("%d" % years[0]) if len(years) == 1 else ("%d-%d" % (years[0], years[-1])
@@ -3969,6 +4145,9 @@ def build_map(ui, dgn):
         if mile_markers:
             notes.append("Diamonds: %s (green) and %s (red) of the mapped section, %s." % (
                 mile_markers[0]["label"], mile_markers[1]["label"], re.sub(r"\s+", " ", mile_markers[0]["route"].strip())))
+        if milepost_labels:
+            notes.append("Green MILE panels: %d mileposts every %s mi from VDOT LRS measures (level %s)." % (
+                len(milepost_labels), fmt_ft(P["milepost_interval"]), LEVELS["milepost_label"]))
         if P["label_collision"]:
             notes.append("Crash labels show the collision type (level %s)." % LEVELS["collision_label"])
         notes.append("Source: VDOT / Virginia Roads (virginiaroads.org).")
@@ -4008,6 +4187,10 @@ def build_map(ui, dgn):
             y -= row_h
         for yy in [top - i * row_h for i in range(len(rows) + 1)]:
             dgn.linestring([DPoint3d(colx[0], yy, 0), DPoint3d(colx[-1], yy, 0)], level_id, dgn.aux_rgb, 0)
+        y -= gap * 2
+        y, n = dgn.wrapped_text(CRASH_DISCLAIMER, x0, y, h, level_id, max(annotation_width, colx[-1] - x0),
+                                DISCLAIMER_RGB)
+        table_ids += n
 
     if want_table:
         rows_block(lvl["table"], True)
@@ -4100,6 +4283,8 @@ def build_map(ui, dgn):
         "intersections": dict(intersection_source, labels_enabled=P["label_intersections"]),
         "collision_types": dict(collision_counts), "collision_labels": P["label_collision"],
         "mile_markers": [{k: v for k, v in marker.items() if k != "rgb"} for marker in mile_markers],
+        "milepost_labels": milepost_labels,
+        "milepost_interval_mi": P["milepost_interval"] if P["label_mileposts"] else None,
         "filters": filters, "counts": counts, "total": total,
         "counts_by_year": {str(k): v for k, v in sorted(by_year.items(), key=lambda kv: (kv[0] is None, kv[0]))},
         "duplicates_removed": dup_count, "no_geometry": len(no_geom),
@@ -4177,6 +4362,8 @@ def build_map(ui, dgn):
     if mile_markers:
         rep.append("Mile markers (%s): %s; %s." % (re.sub(r"\s+", " ", mile_markers[0]["route"].strip()),
                                                    mile_markers[0]["label"], mile_markers[1]["label"]))
+    rep.append("Milepost labels: %s" % ("%d every %s mi" % (len(milepost_labels), fmt_ft(P["milepost_interval"]))
+                                        if P["label_mileposts"] else "off"))
     rep.append("Collision type labels on crashes: %s" % ("on (%d)" % len(ids["collision_label"])
                                                          if P["label_collision"] else "off"))
     rep.append("QC: %d selected crashes plot outside the county polygon (positional discrepancy; still included "

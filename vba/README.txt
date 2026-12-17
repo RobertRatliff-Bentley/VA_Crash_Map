@@ -1,4 +1,4 @@
-Virginia Roadway Crash Map for MicroStation VBA  -  source files, version 2.12.4
+Virginia Roadway Crash Map for MicroStation VBA  -  source files, version 2.13.1
 Created By: Robert Ratliff
 ================================================================================
 
@@ -27,7 +27,7 @@ READ THIS FIRST
 ---------------
 1. This exact version has not been compiled.
    The last version that was built and tested in MicroStation was 2.10.1. The
-   modules were then changed to 2.12.4 without being compiled, so Debug > Compile
+   modules were then changed to 2.13.1 without being compiled, so Debug > Compile
    will probably stop on a few errors the first time. See "IF COMPILE STOPS ON AN
    ERROR" below. Added since 2.10.1:
      - "VDOT crash data last updated" line in the summary table heading
@@ -38,6 +38,10 @@ READ THIS FIRST
      - County and Road start with the last ones used; Years always starts as "all"
      - with "Label intersections" unchecked, no intersection triangles are drawn
        (intersections are still exported)
+     - option "Label mileposts on map, every (miles):" (checked, 0.5 mi by default):
+       green VDOT-style milepost panels (MILE, stacked digits, .5) beside the route,
+       placed from the LRS milepost measures, on level VA_Crash_Milepost_Labels
+     - red data disclaimer (Traffic Engineering GIS) under the collision-type table
 
 2. Saved copies of this macro have been removed on this PC.
    On 2026-11-12 every newly saved .mvba containing this project was deleted from
@@ -125,7 +129,8 @@ NOTES
 -----
 - "Label collision type on crashes": the form layout file (frmCrashMap.frx) is from
   2.10.1 and has no such check box, so the form adds it when it opens and moves the
-  controls below it down. This code is also new and uncompiled.
+  controls below it down. The "Label mileposts" check box and its interval list
+  are added the same way. This code is also new and uncompiled.
 - The macro needs internet access to the VDOT / Virginia Roads ArcGIS services.
 - Different from the Python script: no shapefile export and no KMZ. County is a
   drop-down that jumps to the name as you type (it completes from the first

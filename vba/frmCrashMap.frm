@@ -24,6 +24,8 @@ Private mRoutes As Collection           ' every listed route of the loaded count
 Private mBusy As Boolean                ' the Road box is being changed by code
 Private mLoading As Boolean             ' a county's route list is being downloaded
 Private mChkCollision As MSForms.CheckBox
+Private mChkMilepost As MSForms.CheckBox
+Private mCboMpStep As MSForms.ComboBox
 
 Private Sub ShowInfo(ByVal msg As String, Optional ByVal isError As Boolean = False)
     lblStatus.ForeColor = IIf(isError, RGB(176, 0, 32), RGB(70, 70, 70))
@@ -158,6 +160,45 @@ Private Sub EnsureCollisionBox()
     End With
 End Sub
 
+' The "Label mileposts on map, every (miles):" check box and its interval list, created below
+' the collision check box when the form design does not already contain them.
+Private Sub EnsureMilepostBox()
+    Dim c As MSForms.Control, limit As Single, shift As Single, v As Variant
+    If Not mChkMilepost Is Nothing Then Exit Sub
+    On Error Resume Next
+    Set mChkMilepost = Me.Controls("chkMileposts")
+    Set mCboMpStep = Me.Controls("cboMpStep")
+    On Error GoTo 0
+    If Not mChkMilepost Is Nothing And Not mCboMpStep Is Nothing Then Exit Sub
+    limit = lblSecOutput.Top
+    shift = mChkCollision.Top + 18 + 18 + 10 - limit
+    If shift > 0 Then
+        For Each c In Me.Controls
+            If c.Top >= limit Then c.Top = c.Top + shift
+        Next
+        Me.Height = Me.Height + shift
+    End If
+    If mChkMilepost Is Nothing Then Set mChkMilepost = Me.Controls.Add("Forms.CheckBox.1", "chkMileposts", True)
+    With mChkMilepost
+        .Left = mChkCollision.Left
+        .Top = mChkCollision.Top + 18
+        .Width = 190
+        .Height = 16
+        .Caption = "Label mileposts on map, every (miles):"
+    End With
+    If mCboMpStep Is Nothing Then Set mCboMpStep = Me.Controls.Add("Forms.ComboBox.1", "cboMpStep", True)
+    With mCboMpStep
+        .Left = mChkMilepost.Left + mChkMilepost.Width + 4
+        .Top = mChkMilepost.Top - 1
+        .Width = 48
+        .Height = 18
+        .Clear
+        For Each v In Array("0.5", "1", "2", "5", "10")
+            .AddItem CStr(v)
+        Next
+    End With
+End Sub
+
 Public Sub Setup(ByVal counties As Variant, ByVal defaults As Object, ByVal info As String)
     Dim c As Variant
     Me.Caption = AppTitle()
@@ -184,6 +225,9 @@ Public Sub Setup(ByVal counties As Variant, ByVal defaults As Object, ByVal info
     chkReplace.value = CBool(defaults("replace"))
     EnsureCollisionBox
     mChkCollision.Value = CBool(defaults("label_collision"))
+    EnsureMilepostBox
+    mChkMilepost.Value = CBool(defaults("label_mileposts"))
+    mCboMpStep.text = NumText(CDbl(defaults("milepost_interval")))
     txtOutput.text = CStr(defaults("output_dir"))
     lblStatus.Caption = ""
     Accepted = False
@@ -220,6 +264,8 @@ Private Function Collect() As Object
     o("label_intersections") = CBool(chkLabels.value)
     o("replace") = CBool(chkReplace.value)
     o("label_collision") = CBool(mChkCollision.Value)
+    o("label_mileposts") = CBool(mChkMilepost.Value)
+    o("milepost_interval") = mCboMpStep.text
     o("output_dir") = txtOutput.text
     Set Collect = o
 End Function

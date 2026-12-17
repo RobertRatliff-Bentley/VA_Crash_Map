@@ -8,9 +8,11 @@ ArcGIS crash and LRS services and includes:
 - Summary tables: severity, collision type, mile-marker start and end, and the
   date the VDOT crash service was last updated
 - A searchable County and Road drop-down built from the county's LRS routes
-- Optional intersection labels, plus exports (CSV, GeoJSON, KML, shapefile)
+- Optional intersection labels and half-mile milepost labels (green VDOT-style panels)
+- A red disclaimer under the collision-type table
+- Exports (CSV, GeoJSON, KML, shapefile)
 
-Current version: **2.12.4**
+Current version: **2.13.1**
 
 ## Install (Python macro, recommended)
 
@@ -31,11 +33,14 @@ To uninstall, run `Install.bat /uninstall`.
 Requirements: MicroStation 2024+ or OpenRoads Designer 2025+ with Python
 enabled, and network access to `*.arcgis.com` and VDOT GIS services.
 
-## VBA version (build it yourself)
+## VBA version
 
-`vba/` holds the VBA port as importable source (`.bas`, `.frm`, `.frx`).
-It is not precompiled. See [`vba/README.txt`](vba/README.txt) for build steps.
-If your security software removes the saved `.mvba`, ask IT to allow it.
+A compiled `Virginia Crash Map for VBA.mvba` is attached to each release. In MicroStation,
+key in `vba load "<path>\Virginia Crash Map for VBA.mvba"`, then `vba run [VACrashMap]VA_Crash_Map`.
+If your security software removes the `.mvba`, ask IT to allow it.
+
+`vba/` holds the same VBA port as importable source (`.bas`, `.frm`, `.frx`).
+See [`vba/README.txt`](vba/README.txt) to build it yourself.
 
 ## Repository layout
 
