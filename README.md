@@ -18,6 +18,12 @@ Current version: **2.13.1**
 
 https://github.com/user-attachments/assets/16a0cbcb-a7d0-43d4-be14-7e11991f4346
 
+## Job Aid
+
+Step-by-step guide for the VBA macro (load, run, options, results, troubleshooting):
+
+- [Job Aid (PDF)](docs/VA_Crash_Map_2.13.1_Job_Aid.pdf)
+- [Job Aid (PowerPoint)](docs/VA_Crash_Map_2.13.1_Job_Aid.pptx)
 
 ## Install (Python macro, recommended)
 
@@ -54,6 +60,7 @@ See [`vba/README.txt`](vba/README.txt) to build it yourself.
 | `src/` | Python macro |
 | `installer/` | `Install.bat` and `Install-VACrashMap.ps1` |
 | `vba/` | VBA source and build notes |
+| `docs/` | Job Aid (PDF and PowerPoint) |
 | `build-release.ps1` | Builds the release zip in `dist/` |
 
 ## Data
