@@ -21,10 +21,16 @@
   nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
   nav .brand { color: #fff; font-weight: 700; text-decoration: none; letter-spacing: .3px; display: flex; align-items: center; gap: 12px; }
   nav .brand .logo { height: 44px; background: #fff; border-radius: 6px; padding: 4px 8px; }
-  nav .brand span { color: var(--orange); }
+  nav .brand .title { white-space: nowrap; font-size: 1.1rem; }
+  nav .brand .title span { color: var(--orange); }
   nav ul { list-style: none; display: flex; gap: 22px; margin: 0; padding: 0; }
   nav ul a { color: #dbe6ff; text-decoration: none; font-size: .95rem; }
   nav ul a:hover { color: #fff; }
+  @media (max-width: 1060px) { nav ul { display: none; } }
+  @media (max-width: 520px) {
+    nav .brand .logo { height: 34px; }
+    nav .brand .title { font-size: .95rem; }
+  }
 
   header.hero { background: linear-gradient(135deg, var(--blue-dark) 0%, var(--blue) 60%, #1456c4 100%);
                 color: #fff; padding: 72px 0 88px; position: relative; overflow: hidden; }
@@ -104,7 +110,7 @@
 
 <nav>
   <div class="wrap">
-    <a class="brand" href="#top"><img class="logo" src="assets/vdot-logo.png" alt="VDOT - Virginia Department of Transportation">Virginia Roadway <span>Crash</span> Map</a>
+    <a class="brand" href="#top"><img class="logo" src="assets/vdot-logo.png" alt="VDOT - Virginia Department of Transportation"><span class="title">Virginia Roadway <span>Crash</span> Map</span></a>
     <ul>
       <li><a href="#features">Features</a></li>
       <li><a href="#demo">Demo</a></li>
